@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EXPIM: управленческая аналитика</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --line:#e3e6eb; --text:#1c2330; --muted:#6b7483; --accent:#2457d6; --good:#12804a; --bad:#c0392b; --warn:#b26a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+  h1 { font-size:17px; margin:0; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  main { max-width:1200px; margin:0 auto; padding:20px 24px 60px; }
+  .period { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  input, select, button { font:inherit; padding:6px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; color:inherit; }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.link { border:0; background:none; color:var(--accent); padding:0; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin-bottom:18px; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; cursor:pointer; text-align:left; }
+  .kpi:hover, .kpi.on { border-color:var(--accent); }
+  .kpi .label { color:var(--muted); font-size:12px; }
+  .kpi .value { font-size:22px; font-weight:650; margin-top:4px; white-space:nowrap; }
+  .kpi .sub { color:var(--muted); font-size:12px; margin-top:2px; }
+  .grid { display:grid; grid-template-columns:1fr; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { padding:7px 8px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  th:first-child, td:first-child, td.l, th.l { text-align:left; }
+  tr.click { cursor:pointer; }
+  tr.click:hover td { background:#f2f5fd; }
+  tr.total td { font-weight:650; border-bottom:0; }
+  .good { color:var(--good); } .bad { color:var(--bad); } .muted { color:var(--muted); }
+  .bar { height:6px; border-radius:3px; background:#e9edf5; min-width:70px; overflow:hidden; display:flex; }
+  .bar i { display:block; height:100%; }
+  .legend { display:flex; gap:14px; font-size:12px; color:var(--muted); margin-top:8px; }
+  .legend span::before { content:""; display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; background:var(--c); }
+  .warn { background:#fff6e5; border:1px solid #f0d49a; color:var(--warn); padding:10px 14px; border-radius:8px; margin-bottom:16px; }
+  .tabs { display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap; }
+  .tabs button.on { background:var(--text); color:#fff; border-color:var(--text); }
+  form.add { display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin-top:12px; padding-top:12px; border-top:1px dashed var(--line); }
+  form.add label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
+  form.add input, form.add select { width:130px; }
+  #detail { border-color:var(--accent); scroll-margin-top:80px; }
+  .calc { background:#fafbfc; border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:8px 0; }
+  .calc b { font-weight:600; }
+  .calc .row { display:flex; justify-content:space-between; gap:16px; }
+  .calc .row.sum { border-top:1px solid var(--line); margin-top:5px; padding-top:5px; font-weight:650; }
+  .err { color:var(--bad); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>EXPIM · управленческая аналитика</h1>
+  <div class="period">
+    <span class="muted">Период</span>
+    <input type="date" id="from"> <span class="muted">по</span> <input type="date" id="to">
+    <button id="all">Всё время</button>
+    <button id="reset" title="Вернуть тестовые данные из задания">Сбросить данные</button>
+  </div>
+</header>
+<main>
+  <div id="warn"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="card" id="detail" hidden></div>
+  <div class="grid">
+    <div class="card"><h2>Товары: что приносит прибыль</h2><div id="byProduct"></div></div>
+    <div class="card"><h2>Площадки: куда уходят расходы</h2><div id="byMarket"></div></div>
+  </div>
+  <div class="card"><h2>Деньги в товарных остатках (на конец периода)</h2><div id="stock"></div></div>
+  <div class="card">
+    <div class="tabs">
+      <button data-tab="sales" class="on">Продажи</button>
+      <button data-tab="receipts">Поступления</button>
+    </div>
+    <div id="ops"></div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rub = (kop) => (kop / 100).toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + " ₽";
+const pct = (x) => (x == null ? "нет продаж" : (x * 100).toFixed(1) + " %");
+const day = (iso) => iso.split("-").reverse().join(".");
+const sign = (n) => (n >= 0 ? "good" : "bad");
+const EXP = [["commission", "Комиссия", "#2457d6"], ["logistics", "Логистика", "#e08a00"], ["ads", "Реклама", "#8e44ad"]];
+let data, tab = "sales", focus = null;
+
+async function load() {
+  const q = new URLSearchParams();
+  if ($("from").value) q.set("from", $("from").value);
+  if ($("to").value) q.set("to", $("to").value);
+  data = await (await fetch("/api/data?" + q)).json();
+  render();
+}
+
+function group(key, nameKey) {
+  const map = new Map();
+  for (const r of data.rows) {
+    const g = map.get(r[key]) ?? { id: r[key], name: r[nameKey], qty: 0, revenue: 0, cogs: 0, commission: 0, logistics: 0, ads: 0, other: 0, profit: 0 };
+    for (const k of ["qty", "revenue", "cogs", "commission", "logistics", "ads", "other", "profit"]) g[k] += r[k];
+    map.set(r[key], g);
+  }
+  return [...map.values()].map((g) => ({ ...g, expenses: g.commission + g.logistics + g.ads + g.other, margin: g.revenue ? g.profit / g.revenue : null }))
+    .sort((a, b) => b.profit - a.profit);
+}
+
+function render() {
+  const t = data.totals;
+  $("warn").innerHTML = t.uncovered_qty > 0
+    ? `<div class="warn">Внимание: ${t.uncovered_qty} шт. продано без партии на складе на дату продажи. Себестоимость по ним не посчитана, прибыль завышена. Проверьте поступления.</div>` : "";
+
+  const kpis = [
+    ["revenue", "Выручка", rub(t.revenue), `${t.qty} шт. продано`],
+    ["cogs", "Себестоимость (FIFO)", rub(t.cogs), "списано из партий"],
+    ["expenses", "Расходы площадок", rub(t.expenses), t.revenue ? pct(t.expenses / t.revenue) + " от выручки" : ""],
+    ["profit", "Прибыль", `<span class="${sign(t.profit)}">${rub(t.profit)}</span>`, "выручка − себестоимость − расходы"],
+    ["margin", "Маржинальность", pct(t.margin), "прибыль / выручка"],
+    ["stock", "В товарных остатках", rub(t.stock_value), `${t.stock_qty} шт. на складе`],
+  ];
+  $("kpis").innerHTML = kpis.map(([k, label, value, sub]) =>
+    `<button class="kpi ${focus?.metric === k && !focus.product && !focus.market ? "on" : ""}" data-kpi="${k}"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></button>`).join("");
+
+  const products = group("product_id", "product");
+  $("byProduct").innerHTML = data.rows.length ? `<table>
+    <tr><th>Товар</th><th>Шт.</th><th>Выручка</th><th>Себест.</th><th>Расходы</th><th>Прибыль</th><th>Маржа</th></tr>
+    ${products.map((g) => `<tr class="click" data-product="${g.id}"><td>${esc(g.name)}</td><td>${g.qty}</td><td>${rub(g.revenue)}</td><td>${rub(g.cogs)}</td><td>${rub(g.expenses)}</td><td class="${sign(g.profit)}">${rub(g.profit)}</td><td>${pct(g.margin)}</td></tr>`).join("")}
+  </table><div class="legend muted">Нажмите на строку, чтобы увидеть операции, из которых сложились цифры.</div>` : `<div class="muted">За период продаж нет.</div>`;
+
+  const markets = group("marketplace_id", "marketplace");
+  const maxExp = Math.max(1, ...markets.map((g) => g.expenses));
+  $("byMarket").innerHTML = data.rows.length ? `<table>
+    <tr><th>Площадка</th><th>Выручка</th><th>Комиссия</th><th>Логистика</th><th>Реклама</th><th>Расходы / выручка</th><th>Прибыль</th><th class="l">Структура расходов</th></tr>
+    ${markets.map((g) => `<tr class="click" data-market="${g.id}"><td>${esc(g.name)}</td><td>${rub(g.revenue)}</td><td>${rub(g.commission)}</td><td>${rub(g.logistics)}</td><td>${rub(g.ads)}</td><td>${g.revenue ? pct(g.expenses / g.revenue) : ""}</td><td class="${sign(g.profit)}">${rub(g.profit)}</td>
+      <td class="l"><div class="bar" style="width:${Math.round(g.expenses / maxExp * 100)}%">${EXP.map(([k, , c]) => `<i style="width:${g.expenses ? g[k] / g.expenses * 100 : 0}%;background:${c}"></i>`).join("")}</div></td></tr>`).join("")}
+  </table><div class="legend">${EXP.map(([, n, c]) => `<span style="--c:${c}">${n}</span>`).join("")}</div>` : `<div class="muted">За период продаж нет.</div>`;
+
+  $("stock").innerHTML = data.stock.length ? `<table>
+    <tr><th>Товар</th><th>Партия от</th><th>Пришло</th><th>Осталось</th><th>Цена закупки</th><th>Стоимость остатка</th></tr>
+    ${data.stock.map((l) => `<tr><td>${esc(l.product)}</td><td>${day(l.date)}</td><td>${l.qty}</td><td>${l.left}</td><td>${rub(l.unit_cost)}</td><td>${rub(l.left * l.unit_cost)}</td></tr>`).join("")}
+    <tr class="total"><td>Итого</td><td></td><td></td><td>${t.stock_qty}</td><td></td><td>${rub(t.stock_value)}</td></tr>
+  </table>` : `<div class="muted">Остатков нет.</div>`;
+
+  renderOps();
+  renderDetail();
+}
+
+function productSelect() {
+  return `<label>Товар<select name="product_id">${data.products.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}<option value="">+ новый товар</option></select></label>
+    <label>Название нового<input name="product_name" placeholder="только для нового"></label>`;
+}
+
+function renderOps() {
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  const today = new Date().toISOString().slice(0, 10);
+  if (tab === "sales") {
+    $("ops").innerHTML = `<table>
+      <tr><th>Дата</th><th class="l">Площадка</th><th class="l">Товар</th><th>Шт.</th><th>Цена</th><th>Выручка</th><th>Себест. FIFO</th><th>Расходы</th><th>Прибыль</th><th></th></tr>
+      ${data.sales.map((s) => `<tr><td>${day(s.date)}</td><td class="l">${esc(s.marketplace)}</td><td class="l">${esc(s.product)}</td><td>${s.qty}</td><td>${rub(s.unit_price)}</td><td>${rub(s.revenue)}</td><td>${rub(s.cogs)}${s.uncovered_qty ? ' <span class="bad" title="Часть продажи без партии">!</span>' : ""}</td><td>${rub(s.expenses)}</td><td class="${sign(s.profit)}">${rub(s.profit)}</td><td><button class="link" data-sale="${s.id}">расчёт</button></td></tr>`).join("") || `<tr><td colspan="10" class="l muted">За период продаж нет.</td></tr>`}
+    </table>
+    <form class="add" id="addSale">
+      <label>Дата<input type="date" name="date" value="${today}" required></label>
+      <label>Площадка<select name="marketplace_id">${data.marketplaces.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("")}</select></label>
+      ${productSelect()}
+      <label>Количество<input type="number" name="qty" min="1" step="1" required></label>
+      <label>Цена за шт., ₽<input type="number" name="unit_price" min="0" step="0.01" required></label>
+      <label>Комиссия, ₽<input type="number" name="commission" min="0" step="0.01"></label>
+      <label>Логистика, ₽<input type="number" name="logistics" min="0" step="0.01"></label>
+      <label>Реклама, ₽<input type="number" name="ads" min="0" step="0.01"></label>
+      <button class="primary">Добавить продажу</button><span class="err"></span>
+    </form>`;
+  } else {
+    $("ops").innerHTML = `<table>
+      <tr><th>Дата</th><th class="l">Товар</th><th>Шт.</th><th>Цена закупки</th><th>Сумма</th><th>Осталось на конец периода</th></tr>
+      ${data.receipts.map((r) => `<tr><td>${day(r.date)}</td><td class="l">${esc(r.product)}</td><td>${r.qty}</td><td>${rub(r.unit_cost)}</td><td>${rub(r.qty * r.unit_cost)}</td><td>${r.left}</td></tr>`).join("") || `<tr><td colspan="6" class="l muted">За период поступлений нет.</td></tr>`}
+    </table>
+    <form class="add" id="addReceipt">
+      <label>Дата<input type="date" name="date" value="${today}" required></label>
+      ${productSelect()}
+      <label>Количество<input type="number" name="qty" min="1" step="1" required></label>
+      <label>Цена закупки, ₽<input type="number" name="unit_cost" min="0" step="0.01" required></label>
+      <button class="primary">Добавить поступление</button><span class="err"></span>
+    </form>`;
+  }
+}
+
+function saleCalc(s) {
+  const exp = [...EXP, ["other", "Прочее"]].filter(([k]) => s[k]).map(([k, n]) => `<div class="row"><span>− ${n}</span><span>${rub(s[k])}</span></div>`).join("");
+  return `<div class="calc">
+    <b>${day(s.date)} · ${esc(s.marketplace)} · ${esc(s.product)}</b>
+    <div class="row"><span>Выручка: ${s.qty} шт. × ${rub(s.unit_price)}</span><span>${rub(s.revenue)}</span></div>
+    ${s.lots.map((l) => `<div class="row"><span>− Себестоимость: ${l.qty} шт. × ${rub(l.unit_cost)} (партия от ${day(l.receipt_date)})</span><span>${rub(l.qty * l.unit_cost)}</span></div>`).join("")}
+    ${s.uncovered_qty ? `<div class="row bad"><span>${s.uncovered_qty} шт. без партии на дату продажи: себестоимость не посчитана</span><span></span></div>` : ""}
+    ${exp}
+    <div class="row sum"><span>Прибыль по продаже${s.revenue ? " (маржа " + pct(s.profit / s.revenue) + ")" : ""}</span><span class="${sign(s.profit)}">${rub(s.profit)}</span></div>
+  </div>`;
+}
+
+function renderDetail() {
+  const el = $("detail");
+  if (!focus) { el.hidden = true; return; }
+  el.hidden = false;
+  const close = `<button class="link" id="closeDetail" style="float:right">закрыть</button>`;
+  if (focus.metric === "stock") {
+    el.innerHTML = `${close}<h2>Из чего сложилась стоимость остатков: ${rub(data.totals.stock_value)}</h2>
+      ${data.stock.map((l) => `<div class="calc"><div class="row"><span><b>${esc(l.product)}</b>, партия от ${day(l.date)}: осталось ${l.left} из ${l.qty} шт. × ${rub(l.unit_cost)}</span><span>${rub(l.left * l.unit_cost)}</span></div></div>`).join("") || '<div class="muted">Остатков нет.</div>'}`;
+    return;
+  }
+  const sales = data.sales.filter((s) => (focus.sale ? s.id === focus.sale : true) && (focus.product ? s.product_id === focus.product : true) && (focus.market ? s.marketplace_id === focus.market : true));
+  const sum = (k) => sales.reduce((n, s) => n + s[k], 0);
+  const what = focus.sale ? "Расчёт по продаже"
+    : focus.product ? "Операции по товару: " + esc(sales[0]?.product ?? "")
+    : focus.market ? "Операции по площадке: " + esc(sales[0]?.marketplace ?? "")
+    : "Из каких операций сложился показатель";
+  el.innerHTML = `${close}<h2>${what}</h2>
+    <div class="muted">Продаж: ${sales.length}. Выручка ${rub(sum("revenue"))} − себестоимость ${rub(sum("cogs"))} − расходы ${rub(sum("expenses"))} = прибыль <b class="${sign(sum("profit"))}">${rub(sum("profit"))}</b></div>
+    ${sales.map(saleCalc).join("") || '<div class="muted">За период операций нет.</div>'}`;
+}
+
+document.addEventListener("click", (e) => {
+  const kpi = e.target.closest("[data-kpi]"), row = e.target.closest("tr.click"), sale = e.target.closest("[data-sale]"), tb = e.target.closest("[data-tab]");
+  if (kpi) focus = { metric: kpi.dataset.kpi };
+  else if (row?.dataset.product) focus = { product: Number(row.dataset.product) };
+  else if (row?.dataset.market) focus = { market: Number(row.dataset.market) };
+  else if (sale) focus = { sale: Number(sale.dataset.sale) };
+  else if (e.target.id === "closeDetail") focus = null;
+  else if (tb) { tab = tb.dataset.tab; return renderOps(); }
+  else return;
+  render();
+  if (focus) $("detail").scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+
+document.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target, body = Object.fromEntries(new FormData(form));
+  if (body.product_id) delete body.product_name;
+  const res = await fetch(form.id === "addSale" ? "/api/sales" : "/api/receipts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) { form.querySelector(".err").textContent = (await res.json()).error; return; }
+  load();
+});
+
+$("from").onchange = $("to").onchange = load;
+$("all").onclick = () => { $("from").value = $("to").value = ""; load(); };
+$("reset").onclick = async () => { if (confirm("Вернуть тестовые данные из задания? Добавленные операции будут удалены.")) { await fetch("/api/reset", { method: "POST" }); focus = null; load(); } };
+load();
+</script>
+</body>
+</html>
